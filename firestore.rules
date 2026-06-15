@@ -1,0 +1,203 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper function to check if user is admin/teacher/principal
+    function isStaff() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'teacher', 'principal'];
+    }
+    
+    function isAdmin() {
+      return request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // Users collection
+    match /users/{userId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow update: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+    
+    // Admins collection - for checking admin status during login
+    match /admins/{adminId} {
+      allow read: if request.auth != null;
+      allow create, update, delete: if isAdmin();
+    }
+    
+    // Memories collection (polaroid feed)
+    match /memories/{memoryId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null;
+      allow delete: if request.auth != null && 
+        (request.auth.uid == resource.data.userId || isStaff());
+    }
+    
+    // Posts collection
+    match /posts/{postId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if request.auth != null && 
+        (request.auth.uid == resource.data.userId || isStaff());
+    }
+    
+    // Comments collection
+    match /comments/{commentId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if request.auth != null && 
+        (request.auth.uid == resource.data.userId || isStaff());
+    }
+    
+    // Memory Books collection - PUBLIC READ for QR code scanning
+    match /memoryBooks/{bookId} {
+      allow read: if true;
+      allow create: if request.auth != null && request.auth.uid == bookId;
+      allow update: if request.auth != null && request.auth.uid == bookId;
+    }
+    
+    // Memory Book Messages collection - PUBLIC READ AND WRITE for leaving memories
+    match /memoryBookMessages/{messageId} {
+      allow read: if true;
+      allow create: if true;
+      allow update, delete: if request.auth != null && request.auth.uid == resource.data.senderId;
+    }
+    
+    // Notifications collection
+    match /notifications/{notificationId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null;
+      allow update, delete: if request.auth != null && request.auth.uid == resource.data.userId;
+    }
+    
+    // Conversations collection
+    match /conversations/{conversationId} {
+      allow read: if request.auth != null && request.auth.uid in resource.data.participants;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && request.auth.uid in resource.data.participants;
+    }
+    
+    // Messages collection (DMs)
+    match /messages/{messageId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if request.auth != null && request.auth.uid == resource.data.senderId;
+    }
+    
+    // Groups collection
+    match /groups/{groupId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null;
+    }
+    
+    // Courses collection
+    match /courses/{courseId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin();
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+    
+    // Categories collection
+    match /categories/{categoryId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    
+    // Clubs collection
+    match /clubs/{clubId} {
+      allow read: if request.auth != null;
+      allow create: if isAdmin();
+      allow update: if isStaff();
+      allow delete: if isAdmin();
+    }
+    
+    // Join Requests collection (for courses and clubs)
+    match /joinRequests/{requestId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null;
+      allow update, delete: if isStaff();
+    }
+    
+    // Teacher Messages collection (inbox for announcement status)
+    match /teacherMessages/{messageId} {
+      allow read: if request.auth != null && 
+        (request.auth.uid == resource.data.teacherId || isAdmin());
+      allow create: if isAdmin();
+      allow update: if request.auth != null && request.auth.uid == resource.data.teacherId;
+      allow delete: if isAdmin();
+    }
+    
+    // System Messages collection (automated notifications)
+    match /systemMessages/{messageId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.userId;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && request.auth.uid == resource.data.userId;
+    }
+    
+    // Pending Announcements collection (teacher submissions awaiting admin approval)
+    match /pendingAnnouncements/{announcementId} {
+      allow read: if isStaff();
+      allow create: if request.auth != null && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher';
+      allow update, delete: if isAdmin();
+    }
+    
+    // Reports collection
+    match /reports/{reportId} {
+      allow create: if request.auth != null;
+      allow read: if isStaff();
+      allow update, delete: if isAdmin();
+    }
+    
+    // Feedback collection
+    match /feedback/{feedbackId} {
+      allow create: if request.auth != null;
+      allow read: if isAdmin();
+      allow update, delete: if isAdmin();
+    }
+    
+    // Student Notes collection (teacher private notes)
+    match /studentNotes/{noteId} {
+      allow read, write: if isStaff();
+    }
+    
+    // Announcements collection
+    match /announcements/{announcementId} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+    
+    // Private Messages collection (admin to student messages)
+    match /privateMessages/{messageId} {
+      allow read: if request.auth != null && request.auth.uid == resource.data.recipientId;
+      allow create: if isAdmin();
+      allow update: if request.auth != null && request.auth.uid == resource.data.recipientId;
+      allow delete: if isAdmin();
+    }
+
+    // Principal Year Books — auto-created yearly books for principals
+    match /principalYearBooks/{bookId} {
+      allow read: if true;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && resource.data.principalId == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.principalId == request.auth.uid;
+    }
+
+    // Principal Special Events — custom event memory books
+    match /principalSpecialEvents/{eventId} {
+      allow read: if true;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && resource.data.createdBy == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+    }
+
+    // Memory Book Messages for principal books (reuses memoryBookMessages collection)
+    // Already covered by the memoryBookMessages rule above (allow read/create: if true)
+  }
+}

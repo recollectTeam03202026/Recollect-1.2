@@ -1,0 +1,73 @@
+rules_version = '2';
+
+// Firebase Storage Rules for Recollect
+// Copy these rules to your Firebase Console > Storage > Rules
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper function to check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Helper function to check file size (max 10MB)
+    function isValidSize() {
+      return request.resource.size < 10 * 1024 * 1024;
+    }
+    
+    // Helper function to check if file is an image
+    function isImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    // Helper function to check if file is valid media (image, audio, video)
+    function isValidMedia() {
+      return request.resource.contentType.matches('image/.*') ||
+             request.resource.contentType.matches('audio/.*') ||
+             request.resource.contentType.matches('video/.*');
+    }
+    
+    // Profile pictures - users can only upload/modify their own
+    match /profilePictures/{userId}/{fileName} {
+      allow read: if true; // Public read for profile pictures
+      allow create: if isAuthenticated() 
+                    && request.auth.uid == userId
+                    && isImage()
+                    && isValidSize();
+      allow update, delete: if isAuthenticated() 
+                            && request.auth.uid == userId;
+    }
+    
+    // Memories - users can only upload/modify their own
+    match /memories/{userId}/{fileName} {
+      allow read: if true; // Public read for memories in feed
+      allow write: if isAuthenticated() 
+                   && request.auth.uid == userId
+                   && isImage()
+                   && isValidSize();
+    }
+    
+    // Memory book messages - authenticated users can upload
+    match /memoryBooks/{slug}/{fileName} {
+      allow read: if true; // Public read for memory books
+      allow write: if isAuthenticated()
+                   && isValidMedia()
+                   && isValidSize();
+    }
+    
+    // Feedback screenshots - users can only upload their own
+    match /feedback/{userId}/{fileName} {
+      allow read: if isAuthenticated(); // Only authenticated users can view feedback
+      allow write: if isAuthenticated() 
+                   && request.auth.uid == userId
+                   && isImage()
+                   && isValidSize();
+    }
+    
+    // Deny all other paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
