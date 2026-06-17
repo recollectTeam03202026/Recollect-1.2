@@ -48,12 +48,11 @@ service firebase.storage {
                    && isValidSize();
     }
     
-    // Memory book messages - authenticated users can upload
+    // Memory book messages - public write so unauthenticated QR visitors can upload media
     match /memoryBooks/{slug}/{fileName} {
-      allow read: if true; // Public read for memory books
-      allow write: if isAuthenticated()
-                   && isValidMedia()
-                   && isValidSize();
+      allow read: if true;
+      allow create: if isValidMedia() && isValidSize(); // Anyone can leave a memory (no auth required)
+      allow update, delete: if isAuthenticated(); // Only authenticated users can modify/delete
     }
     
     // Feedback screenshots - users can only upload their own

@@ -54,9 +54,38 @@ interface Message {
 }
 
 const ACCEPTED_TYPES: Record<string, string> = {
-  image: "image/*",
+  // Include HEIC/HEIF so iOS Safari allows native photo picker selection
+  image: "image/*,image/heic,image/heif",
   audio: "audio/*",
-  video: "video/mp4,video/webm,video/ogg",
+  video: "video/mp4,video/webm,video/ogg,video/quicktime",
+}
+
+/** Sanitise a filename for Firebase Storage — strips spaces and special chars */
+const sanitiseFilename = (name: string): string => {
+  return name.replace(/[^a-zA-Z0-9._-]/g, "_").toLowerCase()
+}
+
+/**
+ * Convert a File to a JPEG Blob using a canvas element.
+ * This handles HEIC files that the browser has already decoded into an ImageBitmap.
+ * Falls back to the original file if conversion fails.
+ */
+const convertToJpeg = async (file: File): Promise<Blob> => {
+  try {
+    const bitmap = await createImageBitmap(file)
+    const canvas = document.createElement("canvas")
+    canvas.width = bitmap.width
+    canvas.height = bitmap.height
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return file
+    ctx.drawImage(bitmap, 0, 0)
+    return await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", 0.88)
+    )
+  } catch {
+    // If the browser can't decode it (e.g. HEIC on Android), return original
+    return file
+  }
 }
 
 export default function MemoryBookPage() {
@@ -77,7 +106,9 @@ export default function MemoryBookPage() {
   const [mediaKind, setMediaKind] = useState<"image" | "audio" | "video" | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const audioInputRef = useRef<HTMLInputElement>(null)
+  const videoInputRef = useRef<HTMLInputElement>(null)
 
   /* ─── Load book owner + messages ─── */
   useEffect(() => {
@@ -167,24 +198,31 @@ export default function MemoryBookPage() {
   /* ─── Media picker ─── */
   const openPicker = (kind: "image" | "audio" | "video") => {
     setMediaKind(kind)
-    if (fileInputRef.current) {
-      fileInputRef.current.accept = ACCEPTED_TYPES[kind]
-      fileInputRef.current.click()
+    const ref = kind === "image" ? imageInputRef : kind === "audio" ? audioInputRef : videoInputRef
+    if (ref.current) {
+      ref.current.value = "" // reset so onChange fires even if same file re-selected
+      ref.current.click()
     }
   }
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file || !mediaKind) return
-    setMediaFile(file)
-    setMediaPreview(URL.createObjectURL(file))
-  }
+  const handleFileChange = (kind: "image" | "audio" | "video") =>
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0]
+      if (!file) return
+      setMediaKind(kind)
+      setMediaFile(file)
+      // Use createObjectURL for the preview — works for HEIC too on iOS (browser decodes it)
+      const previewUrl = URL.createObjectURL(file)
+      setMediaPreview(previewUrl)
+    }
 
   const clearMedia = () => {
     setMediaFile(null)
     setMediaPreview(null)
     setMediaKind(null)
-    if (fileInputRef.current) fileInputRef.current.value = ""
+    if (imageInputRef.current) imageInputRef.current.value = ""
+    if (audioInputRef.current) audioInputRef.current.value = ""
+    if (videoInputRef.current) videoInputRef.current.value = ""
   }
 
   /* ─── Submit message ─── */
@@ -228,9 +266,23 @@ export default function MemoryBookPage() {
       let mediaUrl: string | undefined
       let storagePath: string | undefined
       if (mediaFile && mediaKind) {
-        storagePath = `memoryBooks/${slug}/${Date.now()}-${mediaFile.name}`
+        // Convert HEIC/HEIF images to JPEG before upload (iOS photos)
+        let uploadBlob: Blob = mediaFile
+        let uploadExt = mediaFile.name.split(".").pop()?.toLowerCase() || "bin"
+        if (mediaKind === "image" && (
+          mediaFile.type === "image/heic" ||
+          mediaFile.type === "image/heif" ||
+          uploadExt === "heic" ||
+          uploadExt === "heif"
+        )) {
+          uploadBlob = await convertToJpeg(mediaFile)
+          uploadExt = "jpg"
+        }
+
+        const safeName = `${Date.now()}-${sanitiseFilename(mediaFile.name.replace(/\.[^.]+$/, ""))}.${uploadExt}`
+        storagePath = `memoryBooks/${slug}/${safeName}`
         const sRef = storageRef(storage, storagePath)
-        await uploadBytes(sRef, mediaFile)
+        await uploadBytes(sRef, uploadBlob)
         mediaUrl = await getDownloadURL(sRef)
 
         // Moderate media based on type
@@ -473,9 +525,24 @@ export default function MemoryBookPage() {
                 )}
 
                 <input
-                  ref={fileInputRef}
+                  ref={imageInputRef}
                   type="file"
-                  onChange={handleFileChange}
+                  accept={ACCEPTED_TYPES.image}
+                  onChange={handleFileChange("image")}
+                  className="hidden"
+                />
+                <input
+                  ref={audioInputRef}
+                  type="file"
+                  accept={ACCEPTED_TYPES.audio}
+                  onChange={handleFileChange("audio")}
+                  className="hidden"
+                />
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  accept={ACCEPTED_TYPES.video}
+                  onChange={handleFileChange("video")}
                   className="hidden"
                 />
 
